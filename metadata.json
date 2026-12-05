@@ -1,0 +1,5 @@
+{
+  "name": "Deck",
+  "description": "A keyboard-driven flashcard app with localStorage spaced repetition and clipboard JSON import.",
+  "requestFramePermissions": []
+}
