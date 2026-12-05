@@ -12,19 +12,16 @@ import { SettingsView } from './components/views/SettingsView';
 import { StudyView } from './components/views/StudyView';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from './lib/constants';
 import { createId } from './lib/importExport';
-import { createSeedData } from './lib/seedData';
 import { computeNextReview } from './lib/srs';
 import {
   clearAllLibraryData,
   loadLibrary,
-  loadSidebarHidden,
   loadTheme,
   loadZoom,
   saveCards,
   saveDecks,
   saveReviews,
   saveSettings,
-  saveSidebarHidden,
   saveTheme,
   saveZoom,
 } from './lib/storage';
@@ -56,13 +53,10 @@ export function App() {
 
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [zoom, setZoom] = useState<number>(() => loadZoom());
-  const [sidebarHidden, setSidebarHidden] = useState<boolean>(() =>
-    loadSidebarHidden(),
-  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeView, setActiveView] = useState<ViewId>('home');
   const [studyDeckIds, setStudyDeckIds] = useState<string[] | 'all'>('all');
   const [cardsDeckFilter, setCardsDeckFilter] = useState<string>('all');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [decks, setDecks] = useState<Deck[]>(initialLibrary.decks);
   const [cards, setCards] = useState<Flashcard[]>(initialLibrary.cards);
@@ -117,10 +111,6 @@ export function App() {
   }, [zoom]);
 
   useEffect(() => {
-    saveSidebarHidden(sidebarHidden);
-  }, [sidebarHidden]);
-
-  useEffect(() => {
     saveDecks(decks);
   }, [decks]);
 
@@ -136,14 +126,34 @@ export function App() {
     saveSettings(settings);
   }, [settings]);
 
-  const toggleSidebarHidden = useCallback(() => {
-    setSidebarHidden((prev) => !prev);
+  // Sync if user exits native browser fullscreen with Escape
+  useEffect(() => {
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        document.documentElement.requestFullscreen?.().catch(() => {
+          // Distraction-free fullscreen mode still activates cleanly inside iframes
+        });
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+      return next;
+    });
   }, []);
 
   const isAnyModalOpen =
     deckModal.open || cardModal.open || confirmModal.open || shortcutsOpen;
 
-  // Global keyboard shortcuts (Zoom, /, ?, B, G-chord navigation)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey) {
@@ -166,6 +176,13 @@ export function App() {
 
       if (isAnyModalOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
       if (isTypingElement(e.target)) return;
 
       const key = e.key.toLowerCase();
@@ -217,15 +234,15 @@ export function App() {
         return;
       }
 
-      if (key === 'b') {
+      if (key === 'f') {
         e.preventDefault();
-        toggleSidebarHidden();
+        toggleFullscreen();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAnyModalOpen, toggleSidebarHidden]);
+  }, [isAnyModalOpen, isFullscreen, toggleFullscreen]);
 
   const handleRateCard = useCallback(
     (cardId: string, rating: Rating) => {
@@ -280,16 +297,6 @@ export function App() {
     }
   }, []);
 
-  const handleSuspendCard = useCallback((cardId: string) => {
-    setCards((prev) =>
-      prev.map((c) =>
-        c.id === cardId
-          ? { ...c, suspended: !c.suspended, updatedAt: Date.now() }
-          : c,
-      ),
-    );
-  }, []);
-
   const handleResetCardProgress = useCallback((cardId: string) => {
     const now = Date.now();
     setCards((prev) =>
@@ -303,7 +310,6 @@ export function App() {
               lapses: 0,
               dueAt: now,
               lastReviewedAt: null,
-              suspended: false,
               updatedAt: now,
             }
           : c,
@@ -497,7 +503,6 @@ export function App() {
             lapses: draft.srs?.lapses ?? 0,
             dueAt: draft.srs?.dueAt ?? now,
             lastReviewedAt: draft.srs?.lastReviewedAt ?? null,
-            suspended: draft.srs?.suspended ?? false,
           };
 
           nextCards = [newCard, ...nextCards];
@@ -512,30 +517,6 @@ export function App() {
     },
     [decks, cards],
   );
-
-  const handleRestoreDemo = useCallback(() => {
-    setConfirmModal({
-      open: true,
-      title: 'Restore starter decks?',
-      description:
-        'Adds the default starter decks without deleting your custom decks.',
-      confirmLabel: 'Restore Starter Decks',
-      danger: false,
-      onConfirm: () => {
-        const seed = createSeedData();
-        setDecks((prev) => {
-          const existingIds = new Set(prev.map((d) => d.id));
-          const missing = seed.decks.filter((d) => !existingIds.has(d.id));
-          return [...prev, ...missing];
-        });
-        setCards((prev) => {
-          const existingIds = new Set(prev.map((c) => c.id));
-          const missing = seed.cards.filter((c) => !existingIds.has(c.id));
-          return [...prev, ...missing];
-        });
-      },
-    });
-  }, []);
 
   const handleClearAll = useCallback(() => {
     setConfirmModal({
@@ -561,11 +542,8 @@ export function App() {
         activeView={activeView}
         onSelectView={setActiveView}
         zoom={zoom}
-        sidebarHidden={sidebarHidden}
-        onToggleSidebarHidden={toggleSidebarHidden}
-        mobileOpen={mobileMenuOpen}
-        onOpenMobile={() => setMobileMenuOpen(true)}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={toggleFullscreen}
       >
         {activeView === 'home' && (
           <StudyView
@@ -576,7 +554,6 @@ export function App() {
             onSelectDeckIds={setStudyDeckIds}
             onRateCard={handleRateCard}
             onUndoReview={handleUndoReview}
-            onSuspendCard={handleSuspendCard}
             onEditCard={(card) =>
               setCardModal({ open: true, editingCard: card })
             }
@@ -633,7 +610,6 @@ export function App() {
               setCardModal({ open: true, editingCard: card })
             }
             onDeleteCard={handleDeleteCard}
-            onToggleSuspendCard={handleSuspendCard}
             onResetCardProgress={handleResetCardProgress}
             isModalOpen={isAnyModalOpen}
           />
@@ -668,7 +644,6 @@ export function App() {
             decks={decks}
             cards={cards}
             reviews={reviews}
-            onRequestRestoreDemo={handleRestoreDemo}
             onRequestClearAll={handleClearAll}
           />
         )}

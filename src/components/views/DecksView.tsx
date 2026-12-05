@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen,
-  Check,
-  ClipboardCopy,
   ClipboardPaste,
+  Download,
   Edit3,
-  List,
+  Play,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -40,6 +38,14 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+function toFilenameSlug(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'deck';
+}
+
 export function DecksView({
   decks,
   cards,
@@ -53,7 +59,6 @@ export function DecksView({
   isModalOpen,
 }: DecksViewProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
 
   const deckEntries = useMemo(() => {
     return decks.map((deck) => {
@@ -102,23 +107,21 @@ export function DecksView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isModalOpen, deckEntries, selectedIndex, onCreateDeck, onStudyDeck]);
 
-  const handleCopyDeckJson = async (deck: Deck) => {
+  const handleExportDeckJson = (deck: Deck) => {
     const json = exportDeckJson(deck, cards);
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopiedDeckId(deck.id);
-      setTimeout(() => {
-        setCopiedDeckId((curr) => (curr === deck.id ? null : curr));
-      }, 1800);
-    } catch {
-      // Clipboard fallback ignored
-    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${toFilenameSlug(deck.name)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const globalStats = useMemo(() => computeDeckStats(cards), [cards]);
 
   return (
-    <div className="max-w-6xl mx-auto px-6 sm:px-8 py-8 space-y-8">
+    <div className="w-full max-w-3xl mx-auto my-auto px-6 py-8 space-y-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
@@ -144,9 +147,9 @@ export function DecksView({
         </div>
       </div>
 
-      {/* Decks Grid */}
+      {/* Decks List View */}
       {deckEntries.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div className="bg-surface border border-line rounded-[12px] divide-y divide-line-subtle overflow-hidden">
           {deckEntries.map(({ deck, stats }, idx) => {
             const isSelected = idx === selectedIndex;
             const masteredPct =
@@ -155,27 +158,28 @@ export function DecksView({
                 : 0;
 
             return (
-              <article
+              <div
                 key={deck.id}
+                role="button"
+                tabIndex={0}
                 onMouseEnter={() => setSelectedIndex(idx)}
+                onClick={() => onViewDeckCards(deck.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onViewDeckCards(deck.id);
+                  }
+                }}
                 className={[
-                  'bg-surface rounded-[12px] border p-6 flex flex-col justify-between gap-5 transition-colors duration-150',
-                  isSelected ? 'border-line-strong' : 'border-line',
+                  'px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors duration-150 cursor-pointer',
+                  isSelected ? 'bg-hover/70' : 'hover:bg-hover',
                 ].join(' ')}
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs text-ink-subtle font-mono tabular-nums mb-1.5">
-                        <span>{stats.total} cards</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{masteredPct}% mastered</span>
-                      </div>
-                      <h2 className="font-display text-lg font-semibold tracking-tight text-ink-strong truncate">
-                        {deck.name}
-                      </h2>
-                    </div>
-
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="font-display text-base font-semibold tracking-tight text-ink-strong truncate">
+                      {deck.name}
+                    </h2>
                     <StatusBadge>
                       {stats.mastered === stats.total && stats.total > 0
                         ? 'Mastered'
@@ -183,87 +187,73 @@ export function DecksView({
                     </StatusBadge>
                   </div>
 
-                  <p className="text-sm text-ink-muted leading-relaxed line-clamp-2 min-h-[42px]">
-                    {deck.description || 'No description provided.'}
-                  </p>
+                  {deck.description && (
+                    <p className="text-xs text-ink-muted truncate max-w-2xl">
+                      {deck.description}
+                    </p>
+                  )}
 
-                  {/* Monochrome mastery bar */}
-                  <div className="pt-1 space-y-1.5">
-                    <div className="h-1 w-full bg-subtle rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-accent transition-all duration-200"
-                        style={{ width: `${masteredPct}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-2xs font-mono tabular-nums text-ink-faint">
-                      <span>{stats.newCount} new</span>
-                      <span>{stats.learning} learning</span>
-                      <span>{stats.mastered} review</span>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2 text-2xs font-mono tabular-nums text-ink-subtle">
+                    <span>{stats.total} cards</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{stats.newCount} new</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{stats.learning} learning</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{masteredPct}% mastered</span>
                   </div>
                 </div>
 
-                <div className="pt-4 border-t border-line-subtle flex items-center justify-between gap-2">
-                  <Button
-                    variant="primary"
-                    size="compact"
+                <div
+                  className="flex items-center gap-1.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <IconButton
+                    variant="solid"
+                    size="md"
+                    label={`Study ${deck.name}`}
                     onClick={() => onStudyDeck(deck.id)}
                   >
-                    <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    Study
-                  </Button>
+                    <Play className="w-4 h-4 fill-current" strokeWidth={1.75} />
+                  </IconButton>
 
-                  <div className="flex items-center gap-1">
-                    <IconButton
-                      variant="ghost"
-                      size="md"
-                      label="Browse cards in deck"
-                      onClick={() => onViewDeckCards(deck.id)}
-                    >
-                      <List className="w-4 h-4" strokeWidth={1.75} />
-                    </IconButton>
-                    <IconButton
-                      variant="ghost"
-                      size="md"
-                      label="Add card to deck"
-                      onClick={() => onAddCardToDeck(deck.id)}
-                    >
-                      <Plus className="w-4 h-4" strokeWidth={1.75} />
-                    </IconButton>
-                    <IconButton
-                      variant="ghost"
-                      size="md"
-                      label="Copy deck JSON to clipboard"
-                      onClick={() => handleCopyDeckJson(deck)}
-                    >
-                      {copiedDeckId === deck.id ? (
-                        <Check
-                          className="w-4 h-4 text-ink-strong"
-                          strokeWidth={1.75}
-                        />
-                      ) : (
-                        <ClipboardCopy className="w-4 h-4" strokeWidth={1.75} />
-                      )}
-                    </IconButton>
-                    <IconButton
-                      variant="ghost"
-                      size="md"
-                      label="Edit deck"
-                      onClick={() => onEditDeck(deck)}
-                    >
-                      <Edit3 className="w-4 h-4" strokeWidth={1.75} />
-                    </IconButton>
-                    <IconButton
-                      variant="ghost"
-                      size="md"
-                      label="Delete deck"
-                      onClick={() => onDeleteDeck(deck)}
-                    >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
-                    </IconButton>
-                  </div>
+                  <IconButton
+                    variant="ghost"
+                    size="md"
+                    label="Add card to deck"
+                    onClick={() => onAddCardToDeck(deck.id)}
+                  >
+                    <Plus className="w-4 h-4" strokeWidth={1.75} />
+                  </IconButton>
+
+                  <IconButton
+                    variant="ghost"
+                    size="md"
+                    label="Export as JSON"
+                    onClick={() => handleExportDeckJson(deck)}
+                  >
+                    <Download className="w-4 h-4" strokeWidth={1.75} />
+                  </IconButton>
+
+                  <IconButton
+                    variant="ghost"
+                    size="md"
+                    label="Edit deck"
+                    onClick={() => onEditDeck(deck)}
+                  >
+                    <Edit3 className="w-4 h-4" strokeWidth={1.75} />
+                  </IconButton>
+
+                  <IconButton
+                    variant="ghost"
+                    size="md"
+                    label="Delete deck"
+                    onClick={() => onDeleteDeck(deck)}
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                  </IconButton>
                 </div>
-              </article>
+              </div>
             );
           })}
         </div>

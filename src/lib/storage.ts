@@ -4,7 +4,6 @@ import {
   MIN_ZOOM,
   STORAGE_KEYS,
 } from './constants';
-import { createSeedData } from './seedData';
 import type {
   AppSettings,
   Deck,
@@ -68,22 +67,6 @@ export function saveZoom(zoom: number): void {
   }
 }
 
-export function loadSidebarHidden(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.SIDEBAR_HIDDEN) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-export function saveSidebarHidden(hidden: boolean): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.SIDEBAR_HIDDEN, String(hidden));
-  } catch {
-    // ignore
-  }
-}
-
 export function loadLibrary(): {
   decks: Deck[];
   cards: Flashcard[];
@@ -97,35 +80,71 @@ export function loadLibrary(): {
     const rawReviews = localStorage.getItem(STORAGE_KEYS.REVIEWS);
     const rawSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
 
+    const parsedSettings = safeParse<
+      Partial<AppSettings> & { soundEnabled?: boolean }
+    >(rawSettings, {});
+    const resolvedVolume =
+      typeof parsedSettings.soundVolume === 'number' &&
+      Number.isFinite(parsedSettings.soundVolume)
+        ? Math.min(1, Math.max(0, parsedSettings.soundVolume))
+        : DEFAULT_SETTINGS.soundVolume;
+    const resolvedMuted =
+      typeof parsedSettings.soundMuted === 'boolean'
+        ? parsedSettings.soundMuted
+        : parsedSettings.soundEnabled === false;
+
     const settings: AppSettings = {
-      ...DEFAULT_SETTINGS,
-      ...safeParse<Partial<AppSettings>>(rawSettings, {}),
+      soundMuted: resolvedMuted,
+      soundVolume: resolvedVolume,
     };
 
+    const TEMPLATE_DECK_IDS = new Set([
+      'deck-vim-keys',
+      'deck-systems',
+      'deck-typography',
+    ]);
+    const TEMPLATES_CLEARED_KEY = 'deck_templates_cleared_v1';
+
     if (!initialized && !rawDecks && !rawCards) {
-      const seed = createSeedData();
-      localStorage.setItem(STORAGE_KEYS.DECKS, JSON.stringify(seed.decks));
-      localStorage.setItem(STORAGE_KEYS.CARDS, JSON.stringify(seed.cards));
+      localStorage.setItem(STORAGE_KEYS.DECKS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.CARDS, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify([]));
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'seeded');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'empty');
+      localStorage.setItem(TEMPLATES_CLEARED_KEY, '1');
       return {
-        decks: seed.decks,
-        cards: seed.cards,
+        decks: [],
+        cards: [],
         reviews: [],
         settings,
       };
     }
 
-    const decks = safeParse<Deck[]>(rawDecks, []);
-    const cards = safeParse<Flashcard[]>(rawCards, []);
-    const reviews = safeParse<ReviewLog[]>(rawReviews, []);
+    let decks = safeParse<Deck[]>(rawDecks, []);
+    let cards = safeParse<Flashcard[]>(rawCards, []);
+    let reviews = safeParse<ReviewLog[]>(rawReviews, []);
+
+    if (!localStorage.getItem(TEMPLATES_CLEARED_KEY)) {
+      const hadTemplates = decks.some((d) => TEMPLATE_DECK_IDS.has(d.id));
+      if (hadTemplates || initialized === 'seeded') {
+        decks = decks.filter((d) => !TEMPLATE_DECK_IDS.has(d.id));
+        cards = cards.filter((c) => !TEMPLATE_DECK_IDS.has(c.deckId));
+        reviews = reviews.filter((r) => !TEMPLATE_DECK_IDS.has(r.deckId));
+        localStorage.setItem(STORAGE_KEYS.DECKS, JSON.stringify(decks));
+        localStorage.setItem(STORAGE_KEYS.CARDS, JSON.stringify(cards));
+        localStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(reviews));
+        localStorage.setItem(
+          STORAGE_KEYS.INITIALIZED,
+          decks.length > 0 ? 'active' : 'empty',
+        );
+      }
+      localStorage.setItem(TEMPLATES_CLEARED_KEY, '1');
+    }
 
     return { decks, cards, reviews, settings };
   } catch {
-    const seed = createSeedData();
     return {
-      decks: seed.decks,
-      cards: seed.cards,
+      decks: [],
+      cards: [],
       reviews: [],
       settings: DEFAULT_SETTINGS,
     };

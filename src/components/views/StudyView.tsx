@@ -3,7 +3,6 @@ import {
   Edit3,
   Flame,
   Layers,
-  PauseCircle,
   Undo2,
 } from 'lucide-react';
 import { RATING_CONFIG } from '../../lib/constants';
@@ -12,7 +11,11 @@ import {
   playRatingSound,
   playStreakSound,
 } from '../../lib/sound';
-import { getCardState, pickNextAdaptiveCard } from '../../lib/srs';
+import {
+  computeNextReview,
+  getCardState,
+  pickNextAdaptiveCard,
+} from '../../lib/srs';
 import type {
   AppSettings,
   Deck,
@@ -33,7 +36,6 @@ interface StudyViewProps {
   onSelectDeckIds: (deckIds: string[] | 'all') => void;
   onRateCard: (cardId: string, rating: Rating) => { logId: string; prevCard: Flashcard };
   onUndoReview: (prevCard: Flashcard, logId: string) => void;
-  onSuspendCard: (cardId: string) => void;
   onEditCard: (card: Flashcard) => void;
   onGoToDecks: () => void;
   isModalOpen: boolean;
@@ -63,7 +65,6 @@ export function StudyView({
   onSelectDeckIds,
   onRateCard,
   onUndoReview,
-  onSuspendCard,
   onEditCard,
   onGoToDecks,
   isModalOpen,
@@ -98,9 +99,7 @@ export function StudyView({
 
   const activeScopedCards = useMemo(() => {
     return cards.filter(
-      (c) =>
-        !c.suspended &&
-        (selectedDeckSet === null || selectedDeckSet.has(c.deckId)),
+      (c) => selectedDeckSet === null || selectedDeckSet.has(c.deckId),
     );
   }, [cards, selectedDeckSet]);
 
@@ -109,7 +108,6 @@ export function StudyView({
     const existing = currentCardId ? cardMap.get(currentCardId) : undefined;
     const isValid =
       existing &&
-      !existing.suspended &&
       (selectedDeckSet === null || selectedDeckSet.has(existing.deckId));
 
     if (!isValid) {
@@ -147,9 +145,9 @@ export function StudyView({
 
   const handleFlip = useCallback(() => {
     if (!currentCard || exitDirection) return;
-    playFlipSound(settings.soundEnabled);
+    playFlipSound(settings.soundMuted, settings.soundVolume);
     setRevealed((prev) => !prev);
-  }, [currentCard, exitDirection, settings.soundEnabled]);
+  }, [currentCard, exitDirection, settings.soundMuted, settings.soundVolume]);
 
   const advanceWithAnimation = useCallback(
     (
@@ -203,32 +201,29 @@ export function StudyView({
       setStreak(nextStreak);
       setScore((s) => s + earned);
 
-      playRatingSound(rating, settings.soundEnabled);
+      playRatingSound(rating, settings.soundMuted, settings.soundVolume);
       if (nextStreak > 0 && nextStreak % 5 === 0) {
-        playStreakSound(settings.soundEnabled);
+        playStreakSound(settings.soundMuted, settings.soundVolume);
       }
 
       const nextRecent = [...recentIds.slice(-4), currentCard.id];
       setUndoStack((prev) => [...prev.slice(-19), snapshot]);
       setRecentIds(nextRecent);
 
-      const projectedCards = cards.map((c) => {
-        if (c.id !== currentCard.id) return c;
-        return {
-          ...c,
-          lastReviewedAt: Date.now(),
-          reps: rating === 1 ? 0 : c.reps + 1,
-          lapses: rating === 1 && c.reps > 0 ? c.lapses + 1 : c.lapses,
-          dueAt:
-            rating === 1
-              ? Date.now() + 60_000
-              : rating === 2
-                ? Date.now() + 12 * 3600_000
-                : rating === 3
-                  ? Date.now() + Math.max(1, c.interval || 1) * 86_400_000
-                  : Date.now() + Math.max(4, (c.interval || 2) * 2) * 86_400_000,
-        };
-      });
+      const projectedOutcome = computeNextReview(currentCard, rating);
+      const projectedCards = cards.map((c) =>
+        c.id === currentCard.id
+          ? {
+              ...c,
+              reps: projectedOutcome.reps,
+              interval: projectedOutcome.interval,
+              ease: projectedOutcome.ease,
+              lapses: projectedOutcome.lapses,
+              dueAt: projectedOutcome.dueAt,
+              lastReviewedAt: projectedOutcome.lastReviewedAt,
+            }
+          : c,
+      );
 
       const direction = rating <= 2 ? 'left' : 'right';
       advanceWithAnimation(direction, nextRecent, projectedCards);
@@ -241,7 +236,8 @@ export function StudyView({
       streak,
       score,
       onRateCard,
-      settings.soundEnabled,
+      settings.soundMuted,
+      settings.soundVolume,
       cards,
       advanceWithAnimation,
     ],
@@ -260,22 +256,6 @@ export function StudyView({
     setRevealed(true);
     setEnterKey((k) => k + 1);
   }, [exitDirection, undoStack, onUndoReview]);
-
-  const handleSuspendCurrent = useCallback(() => {
-    if (!currentCard || exitDirection) return;
-    onSuspendCard(currentCard.id);
-    const remaining = cards.map((c) =>
-      c.id === currentCard.id ? { ...c, suspended: true } : c,
-    );
-    advanceWithAnimation('left', recentIds, remaining);
-  }, [
-    currentCard,
-    exitDirection,
-    onSuspendCard,
-    cards,
-    recentIds,
-    advanceWithAnimation,
-  ]);
 
   useEffect(() => {
     if (isModalOpen) return;
@@ -315,12 +295,6 @@ export function StudyView({
       if (key === 'e') {
         e.preventDefault();
         onEditCard(currentCard);
-        return;
-      }
-
-      if (key === 's') {
-        e.preventDefault();
-        handleSuspendCurrent();
       }
     };
 
@@ -335,7 +309,6 @@ export function StudyView({
     handleUndo,
     handleFlip,
     handleRate,
-    handleSuspendCurrent,
     onEditCard,
   ]);
 
@@ -352,8 +325,7 @@ export function StudyView({
   const multiplierLabel = streak >= 10 ? '2x' : streak >= 5 ? '1.5x' : null;
 
   return (
-    <div className="max-w-3xl mx-auto px-6 sm:px-8 py-6 sm:py-8 space-y-6">
-      {/* Compact top bar — no big title */}
+    <div className="w-full max-w-xl mx-auto my-auto px-6 py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <MultiDeckDropdown
@@ -364,23 +336,27 @@ export function StudyView({
           />
 
           {undoStack.length > 0 && (
-            <Button variant="outline" size="compact" onClick={handleUndo}>
-              <Undo2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Undo</span>
-            </Button>
+            <IconButton
+              variant="outline"
+              size="md"
+              label="Undo last rating"
+              onClick={handleUndo}
+            >
+              <Undo2 className="w-4 h-4" strokeWidth={1.75} />
+            </IconButton>
           )}
         </div>
 
-        {/* Gamified streak & score */}
         <div className="flex items-center gap-3 font-mono text-xs tabular-nums text-ink-subtle">
           <span
+            aria-label={`${streak} streak`}
             className={[
               'inline-flex items-center gap-1.5 transition-colors',
               streak >= 3 ? 'text-ink-strong font-medium' : 'text-ink-subtle',
             ].join(' ')}
           >
             <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>{streak} streak</span>
+            <span>{streak}</span>
             {multiplierLabel && (
               <span className="text-2xs text-ink-muted">
                 ({multiplierLabel})
@@ -392,7 +368,6 @@ export function StudyView({
         </div>
       </div>
 
-      {/* Physical Card Stack Stage */}
       {currentCard ? (
         <div className="max-w-xl mx-auto space-y-6 pt-4">
           <div className="relative pb-3">
@@ -409,7 +384,6 @@ export function StudyView({
               />
             )}
 
-            {/* Active Flashcard — no internal dividers */}
             <article
               key={`${currentCard.id}-${enterKey}`}
               className={[
@@ -417,7 +391,6 @@ export function StudyView({
                 cardMotionClass,
               ].join(' ')}
             >
-              {/* Card top metadata */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs text-ink-subtle min-w-0">
                   <span className="font-medium text-ink-secondary truncate max-w-[200px]">
@@ -442,18 +415,9 @@ export function StudyView({
                   >
                     <Edit3 className="w-4 h-4" strokeWidth={1.75} />
                   </IconButton>
-                  <IconButton
-                    variant="ghost"
-                    size="md"
-                    label="Suspend card"
-                    onClick={handleSuspendCurrent}
-                  >
-                    <PauseCircle className="w-4 h-4" strokeWidth={1.75} />
-                  </IconButton>
                 </div>
               </div>
 
-              {/* Card Body */}
               <div
                 role="button"
                 tabIndex={0}
@@ -479,7 +443,6 @@ export function StudyView({
                 )}
               </div>
 
-              {/* Card bottom action */}
               <div className="flex items-center justify-center pt-2">
                 {!revealed ? (
                   <Button
@@ -498,7 +461,6 @@ export function StudyView({
             </article>
           </div>
 
-          {/* Rating Controls */}
           {revealed && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {([1, 2, 3, 4] as Rating[]).map((rating) => {

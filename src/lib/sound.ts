@@ -53,44 +53,57 @@ function playTone(
   osc.stop(now + durationSec + 0.02);
 }
 
-export function playFlipSound(enabled: boolean): void {
-  if (!enabled) return;
+function resolveGainScale(muted: boolean, volume: number): number {
+  if (muted) return 0;
+  const clamped = Math.min(1, Math.max(0, volume));
+  return clamped;
+}
+
+export function playFlipSound(muted: boolean, volume = 0.85): void {
+  const scale = resolveGainScale(muted, volume);
+  if (scale <= 0) return;
   try {
-    playTone(320, 0.075, 'triangle', 0.04, 0, 440);
+    playTone(320, 0.08, 'triangle', 0.16 * scale, 0, 440);
   } catch {
     // ignore audio errors
   }
 }
 
-export function playRatingSound(rating: Rating, enabled: boolean): void {
-  if (!enabled) return;
+export function playRatingSound(
+  rating: Rating,
+  muted: boolean,
+  volume = 0.85,
+): void {
+  const scale = resolveGainScale(muted, volume);
+  if (scale <= 0) return;
   try {
     if (rating === 1) {
       // Soft low double-tap for Again
-      playTone(210, 0.09, 'triangle', 0.045, 0, 175);
-      playTone(170, 0.11, 'triangle', 0.035, 0.08, 145);
+      playTone(210, 0.09, 'triangle', 0.18 * scale, 0, 175);
+      playTone(170, 0.11, 'triangle', 0.14 * scale, 0.08, 145);
     } else if (rating === 2) {
       // Neutral mid tone for Hard
-      playTone(330, 0.1, 'sine', 0.045, 0, 350);
+      playTone(330, 0.1, 'sine', 0.18 * scale, 0, 350);
     } else if (rating === 3) {
       // Crisp ascending two-note chime for Good
-      playTone(440, 0.11, 'sine', 0.045, 0);
-      playTone(554.37, 0.15, 'sine', 0.05, 0.06);
+      playTone(440, 0.11, 'sine', 0.18 * scale, 0);
+      playTone(554.37, 0.15, 'sine', 0.21 * scale, 0.06);
     } else {
       // Bright harmonic triad for Easy
-      playTone(523.25, 0.1, 'sine', 0.04, 0);
-      playTone(659.25, 0.12, 'sine', 0.045, 0.05);
-      playTone(783.99, 0.18, 'sine', 0.05, 0.1);
+      playTone(523.25, 0.1, 'sine', 0.16 * scale, 0);
+      playTone(659.25, 0.12, 'sine', 0.18 * scale, 0.05);
+      playTone(783.99, 0.18, 'sine', 0.22 * scale, 0.1);
     }
   } catch {
     // ignore audio errors
   }
 }
 
-export function playStreakSound(enabled: boolean): void {
-  if (!enabled) return;
+export function playStreakSound(muted: boolean, volume = 0.85): void {
+  const scale = resolveGainScale(muted, volume);
+  if (scale <= 0) return;
   try {
-    playTone(880, 0.18, 'sine', 0.035, 0.14);
+    playTone(880, 0.18, 'sine', 0.16 * scale, 0.14);
   } catch {
     // ignore
   }

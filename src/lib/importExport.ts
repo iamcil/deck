@@ -44,7 +44,6 @@ function extractCardDraft(item: unknown): ImportCardDraft | null {
           dueAt: typeof obj.dueAt === 'number' ? obj.dueAt : undefined,
           lastReviewedAt:
             typeof obj.lastReviewedAt === 'number' ? obj.lastReviewedAt : null,
-          suspended: typeof obj.suspended === 'boolean' ? obj.suspended : false,
         }
       : undefined;
 
@@ -314,7 +313,6 @@ export function exportDeckJson(deck: Deck, cards: Flashcard[]): string {
       lapses: c.lapses,
       dueAt: c.dueAt,
       lastReviewedAt: c.lastReviewedAt,
-      ...(c.suspended ? { suspended: true } : {}),
     }));
 
   return JSON.stringify(

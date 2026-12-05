@@ -6,7 +6,7 @@ export function KeybindsView() {
   const scopes = ['Home', 'Navigation', 'Decks', 'Global'] as const;
 
   return (
-    <div className="max-w-3xl mx-auto px-6 sm:px-8 py-8 space-y-8">
+    <div className="w-full max-w-3xl mx-auto my-auto px-6 py-8 space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink-strong">
           Keybinds

@@ -1,6 +1,14 @@
-import { Download, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Download,
+  Minus,
+  Plus,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from '../../lib/constants';
 import { exportLibraryJson } from '../../lib/importExport';
+import { playFlipSound } from '../../lib/sound';
 import { estimateStorageBytes } from '../../lib/storage';
 import type {
   AppSettings,
@@ -22,7 +30,6 @@ interface SettingsViewProps {
   decks: Deck[];
   cards: Flashcard[];
   reviews: ReviewLog[];
-  onRequestRestoreDemo: () => void;
   onRequestClearAll: () => void;
 }
 
@@ -36,7 +43,6 @@ export function SettingsView({
   decks,
   cards,
   reviews,
-  onRequestRestoreDemo,
   onRequestClearAll,
 }: SettingsViewProps) {
   const storageKb = (estimateStorageBytes() / 1024).toFixed(1);
@@ -53,7 +59,7 @@ export function SettingsView({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-6 sm:px-8 py-8 space-y-8">
+    <div className="w-full max-w-3xl mx-auto my-auto px-6 py-8 space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink-strong">
           Settings
@@ -160,24 +166,86 @@ export function SettingsView({
           </h2>
         </div>
 
-        <label className="flex items-center justify-between gap-4 cursor-pointer">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-ink-primary">
               Sound effects
             </p>
             <p className="text-xs text-ink-subtle">
-              Play subtle audio cues when flipping cards, rating recall, and hitting streaks.
+              Adjust volume or mute audio cues when flipping cards, rating recall, and hitting streaks.
             </p>
           </div>
-          <input
-            type="checkbox"
-            checked={settings.soundEnabled}
-            onChange={(e) =>
-              onUpdateSettings({ soundEnabled: e.target.checked })
-            }
-            className="w-4 h-4 accent-neutral-900 dark:accent-white cursor-pointer"
-          />
-        </label>
+
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <IconButton
+              variant={settings.soundMuted ? 'outline' : 'surface'}
+              size="md"
+              label={settings.soundMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+              aria-pressed={settings.soundMuted}
+              onClick={() => {
+                const nextMuted = !settings.soundMuted;
+                const nextVolume =
+                  !nextMuted && settings.soundVolume === 0
+                    ? 0.85
+                    : settings.soundVolume;
+                onUpdateSettings({
+                  soundMuted: nextMuted,
+                  soundVolume: nextVolume,
+                });
+                if (!nextMuted) {
+                  playFlipSound(false, nextVolume);
+                }
+              }}
+            >
+              {settings.soundMuted || settings.soundVolume === 0 ? (
+                <VolumeX className="w-4 h-4" strokeWidth={1.75} />
+              ) : (
+                <Volume2 className="w-4 h-4" strokeWidth={1.75} />
+              )}
+            </IconButton>
+
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              aria-label="Sound effects volume"
+              value={settings.soundMuted ? 0 : Math.round(settings.soundVolume * 100)}
+              onChange={(e) => {
+                const pct = Number(e.target.value);
+                const nextVolume = Number((pct / 100).toFixed(2));
+                onUpdateSettings({
+                  soundVolume: nextVolume,
+                  soundMuted: pct === 0,
+                });
+              }}
+              onPointerUp={() => {
+                if (!settings.soundMuted && settings.soundVolume > 0) {
+                  playFlipSound(false, settings.soundVolume);
+                }
+              }}
+              onKeyUp={(e) => {
+                if (
+                  (e.key === 'ArrowLeft' ||
+                    e.key === 'ArrowRight' ||
+                    e.key === 'ArrowUp' ||
+                    e.key === 'ArrowDown') &&
+                  !settings.soundMuted &&
+                  settings.soundVolume > 0
+                ) {
+                  playFlipSound(false, settings.soundVolume);
+                }
+              }}
+              className="w-32 sm:w-36 accent-neutral-900 dark:accent-white cursor-pointer"
+            />
+
+            <span className="font-mono text-xs tabular-nums text-ink-strong w-11 text-right">
+              {settings.soundMuted
+                ? 'Muted'
+                : `${Math.round(settings.soundVolume * 100)}%`}
+            </span>
+          </div>
+        </div>
       </section>
 
       {/* Data & Persistence */}
@@ -196,10 +264,6 @@ export function SettingsView({
           <Button variant="secondary" onClick={handleExport}>
             <Download className="w-4 h-4" strokeWidth={1.75} />
             Export JSON Backup
-          </Button>
-          <Button variant="outline" onClick={onRequestRestoreDemo}>
-            <RotateCcw className="w-4 h-4" strokeWidth={1.75} />
-            Restore Starter Decks
           </Button>
           <Button variant="danger" onClick={onRequestClearAll}>
             <Trash2 className="w-4 h-4" strokeWidth={1.75} />

@@ -5,7 +5,6 @@ export const APP_VERSION = 'v1.0.0';
 export const STORAGE_KEYS = {
   THEME: 'deck_theme',
   ZOOM: 'deck_app_zoom',
-  SIDEBAR_HIDDEN: 'deck_sidebar_hidden',
   DECKS: 'deck_decks_v1',
   CARDS: 'deck_cards_v1',
   REVIEWS: 'deck_reviews_v1',
@@ -14,7 +13,8 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  soundEnabled: true,
+  soundMuted: false,
+  soundVolume: 0.85,
 };
 
 export const MIN_ZOOM = 0.7;
@@ -58,20 +58,19 @@ export const SHORTCUT_GROUPS: ShortcutEntry[] = [
   { keys: ['4'], action: 'Rate card as Easy', scope: 'Home' },
   { keys: ['Z'], action: 'Undo last review rating', scope: 'Home' },
   { keys: ['E'], action: 'Edit current card', scope: 'Home' },
-  { keys: ['S'], action: 'Suspend current card', scope: 'Home' },
   { keys: ['G', 'H'], action: 'Go to Home', scope: 'Navigation' },
   { keys: ['G', 'D'], action: 'Go to Decks', scope: 'Navigation' },
   { keys: ['G', ','], action: 'Go to Settings', scope: 'Navigation' },
-  { keys: ['B'], action: 'Hide or show navigation sidebar', scope: 'Navigation' },
   { keys: ['J', 'K'], action: 'Move selection down / up in Decks', scope: 'Decks' },
   { keys: ['Enter'], action: 'Study selected deck', scope: 'Decks' },
   { keys: ['N'], action: 'Create new deck', scope: 'Decks' },
   { keys: ['/'], action: 'Focus nearest search input', scope: 'Global' },
+  { keys: ['F'], action: 'Toggle full screen mode', scope: 'Global' },
   { keys: ['?'], action: 'Open keyboard shortcuts modal', scope: 'Global' },
   { keys: ['Ctrl/Cmd', '+'], action: 'Zoom interface in', scope: 'Global' },
   { keys: ['Ctrl/Cmd', '-'], action: 'Zoom interface out', scope: 'Global' },
   { keys: ['Ctrl/Cmd', '0'], action: 'Reset interface zoom', scope: 'Global' },
-  { keys: ['Esc'], action: 'Close active modal, dropdown, or drawer', scope: 'Global' },
+  { keys: ['Esc'], action: 'Exit full screen or close active modal', scope: 'Global' },
 ];
 
 export const SAMPLE_IMPORT_JSON = `{

@@ -5,14 +5,12 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 export function getCardState(card: Flashcard): CardState {
-  if (card.suspended) return 'suspended';
   if (card.reps === 0 && card.lastReviewedAt === null) return 'new';
   if (card.interval < 6 || card.reps < 2) return 'learning';
   return 'review';
 }
 
 export function isCardDue(card: Flashcard, now: number = Date.now()): boolean {
-  if (card.suspended) return false;
   return card.dueAt <= now;
 }
 
@@ -65,6 +63,9 @@ export function computeNextReview(
       reps += 1;
       interval = Math.max(interval + 1, Math.round(interval * ease));
     }
+    if (reps >= 2 && lapses > 0) {
+      lapses = Math.floor(lapses / 2);
+    }
     dueAt = now + interval * DAY_MS;
   } else {
     ease = Math.min(3.5, Number((ease + 0.15).toFixed(2)));
@@ -77,6 +78,9 @@ export function computeNextReview(
         interval + 2,
         Math.round(Math.max(1, interval) * ease * 1.3),
       );
+    }
+    if (reps >= 2 && lapses > 0) {
+      lapses = Math.floor(lapses / 2);
     }
     dueAt = now + interval * DAY_MS;
   }
@@ -95,22 +99,19 @@ export function computeNextReview(
  * Weighted priority score deciding which card to teach next.
  * HIGHER weight = higher urgency to show next.
  *
- * Weights combine 4 signals:
- * 1. Schedule readiness (overdue vs future interval)
- * 2. Difficulty (lower SM-2 ease factor adds urgency)
- * 3. Lapses (forgotten cards gain persistent priority weight)
- * 4. Novelty (unseen cards slot ahead of well-known reviews, below missed/due cards)
+ * - Steep uncapped future penalty (-80 per future day) + capped lapse/ease bonuses
+ *   prevent failed cards from becoming "forever zombie cards" after being passed.
+ * - Random jitter (+ 0..8) is added during selection to prevent deterministic loops.
  */
 export function computeCardPriorityWeight(
   card: Flashcard,
   now: number = Date.now(),
 ): number {
   const ease = card.ease || 2.5;
-  const difficultyWeight = (2.5 - ease) * 45;
-  const lapseWeight = card.lapses * 22;
+  const difficultyWeight = Math.max(0, (2.5 - ease) * 30);
+  const lapseWeight = Math.min(45, card.lapses * 15);
 
   if (card.lastReviewedAt === null) {
-    // Unseen cards have solid baseline urgency (60), ordered slightly by age
     const ageHours = Math.min(72, Math.max(0, (now - card.createdAt) / HOUR_MS));
     return 60 + ageHours * 0.25;
   }
@@ -118,20 +119,18 @@ export function computeCardPriorityWeight(
   const hoursDelta = (now - card.dueAt) / HOUR_MS;
 
   if (hoursDelta >= 0) {
-    // Due or overdue: strong base weight (80) + overdue hours + difficulty/lapses
-    return 80 + Math.min(120, hoursDelta * 2.5) + difficultyWeight + lapseWeight;
+    return 85 + Math.min(120, hoursDelta * 2.5) + difficultyWeight + lapseWeight;
   }
 
-  // Not yet due (continuous study mode): negative distance scaled gently,
-  // offset by difficulty, lapses, and low streak so weaker cards stay near the top
-  const futurePenalty = Math.min(95, Math.abs(hoursDelta) * 0.85);
-  const lowRepBoost = card.reps === 0 ? 35 : Math.max(0, 15 - card.reps * 4);
-  return 50 - futurePenalty + difficultyWeight + lapseWeight + lowRepBoost;
+  const futureDays = Math.abs(hoursDelta) / 24;
+  const futurePenalty = futureDays * 80;
+  const lowRepBoost = card.reps === 0 ? 25 : Math.max(0, 12 - card.reps * 4);
+  return 20 - futurePenalty + difficultyWeight + lapseWeight + lowRepBoost;
 }
 
 /**
- * Picks the next card using weighted adaptive priority across selected decks,
- * avoiding immediate back-to-back repeats when alternatives exist.
+ * Picks the next card using weighted adaptive priority + random jitter
+ * across selected decks, avoiding immediate back-to-back repeats.
  */
 export function pickNextAdaptiveCard(
   cards: Flashcard[],
@@ -147,7 +146,7 @@ export function pickNextAdaptiveCard(
     selectedDeckIds === 'all' ? null : new Set(selectedDeckIds);
 
   const active = cards.filter(
-    (c) => !c.suspended && (deckSet === null || deckSet.has(c.deckId)),
+    (c) => deckSet === null || deckSet.has(c.deckId),
   );
 
   if (active.length === 0) return null;
@@ -159,7 +158,7 @@ export function pickNextAdaptiveCard(
 
   const weighted = pool.map((card) => ({
     card,
-    weight: computeCardPriorityWeight(card, now),
+    weight: computeCardPriorityWeight(card, now) + Math.random() * 8,
   }));
 
   weighted.sort((a, b) => b.weight - a.weight);
@@ -174,16 +173,11 @@ export function computeDeckStats(
   let newCount = 0;
   let learning = 0;
   let mastered = 0;
-  let suspended = 0;
   let reviewedTotal = 0;
   let passedCount = 0;
 
   for (const card of cards) {
     const state = getCardState(card);
-    if (state === 'suspended') {
-      suspended += 1;
-      continue;
-    }
     if (isCardDue(card, now)) {
       due += 1;
     }
@@ -212,7 +206,6 @@ export function computeDeckStats(
     newCount,
     learning,
     mastered,
-    suspended,
     retentionPct,
   };
 }

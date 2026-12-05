@@ -10,7 +10,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export type Rating = 1 | 2 | 3 | 4;
 
-export type CardState = 'new' | 'learning' | 'review' | 'suspended';
+export type CardState = 'new' | 'learning' | 'review';
 
 export interface Flashcard {
   id: string;
@@ -25,7 +25,6 @@ export interface Flashcard {
   lapses: number;
   dueAt: number;
   lastReviewedAt: number | null;
-  suspended?: boolean;
 }
 
 export interface Deck {
@@ -46,7 +45,8 @@ export interface ReviewLog {
 }
 
 export interface AppSettings {
-  soundEnabled: boolean;
+  soundMuted: boolean;
+  soundVolume: number;
 }
 
 export type DuplicateStrategy = 'skip' | 'overwrite' | 'duplicate';
@@ -61,7 +61,6 @@ export interface ImportCardDraft {
     lapses?: number;
     dueAt?: number;
     lastReviewedAt?: number | null;
-    suspended?: boolean;
   };
 }
 
@@ -86,6 +85,5 @@ export interface DeckStats {
   newCount: number;
   learning: number;
   mastered: number;
-  suspended: number;
   retentionPct: number;
 }

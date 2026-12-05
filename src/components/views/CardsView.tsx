@@ -2,8 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Edit3,
-  PauseCircle,
-  PlayCircle,
   Plus,
   RotateCcw,
   Trash2,
@@ -24,7 +22,6 @@ interface CardsViewProps {
   onCreateCard: (deckId?: string) => void;
   onEditCard: (card: Flashcard) => void;
   onDeleteCard: (card: Flashcard) => void;
-  onToggleSuspendCard: (cardId: string) => void;
   onResetCardProgress: (cardId: string) => void;
   isModalOpen: boolean;
 }
@@ -50,7 +47,6 @@ export function CardsView({
   onCreateCard,
   onEditCard,
   onDeleteCard,
-  onToggleSuspendCard,
   onResetCardProgress,
   isModalOpen,
 }: CardsViewProps) {
@@ -104,7 +100,7 @@ export function CardsView({
   }, [cards, deckFilter, stateFilter, search]);
 
   return (
-    <div className="max-w-5xl mx-auto px-6 sm:px-8 py-8 space-y-6">
+    <div className="w-full max-w-4xl mx-auto my-auto px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-2">
           <button
@@ -171,7 +167,6 @@ export function CardsView({
               { value: 'new', label: 'New' },
               { value: 'learning', label: 'Learning' },
               { value: 'review', label: 'Review' },
-              { value: 'suspended', label: 'Suspended' },
             ]}
           />
         </div>
@@ -200,9 +195,7 @@ export function CardsView({
                       ? 'New'
                       : state === 'learning'
                         ? 'Learning'
-                        : state === 'suspended'
-                          ? 'Suspended'
-                          : 'Review';
+                        : 'Review';
 
                   return (
                     <tr
@@ -237,26 +230,6 @@ export function CardsView({
                             onClick={() => onEditCard(card)}
                           >
                             <Edit3 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          </IconButton>
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            label={
-                              card.suspended ? 'Unsuspend card' : 'Suspend card'
-                            }
-                            onClick={() => onToggleSuspendCard(card.id)}
-                          >
-                            {card.suspended ? (
-                              <PlayCircle
-                                className="w-3.5 h-3.5"
-                                strokeWidth={1.75}
-                              />
-                            ) : (
-                              <PauseCircle
-                                className="w-3.5 h-3.5"
-                                strokeWidth={1.75}
-                              />
-                            )}
                           </IconButton>
                           <IconButton
                             variant="ghost"
